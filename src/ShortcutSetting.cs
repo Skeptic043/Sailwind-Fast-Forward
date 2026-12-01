@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using BepInEx.Configuration;
+using UnityEngine;
 
 namespace SailwindFastForward
 {
@@ -10,6 +12,7 @@ namespace SailwindFastForward
         private readonly ConfigEntry<string> entry;
         private readonly Action<string> warning;
         private KeyboardShortcut parsed;
+        private KeyCode[] modifiers = Array.Empty<KeyCode>();
         private string lastRaw;
         private bool initialized;
 
@@ -18,6 +21,9 @@ namespace SailwindFastForward
             get => parsed;
             set => entry.Value = value.Serialize();
         }
+
+        internal KeyCode MainKey => parsed.MainKey;
+        internal KeyCode[] Modifiers => modifiers;
 
         internal ShortcutSetting(ConfigFile config, string section, string key, KeyboardShortcut defaultValue,
             string description, Action<string> warning)
@@ -37,6 +43,7 @@ namespace SailwindFastForward
             if (!ShortcutParser.TryParse(raw, out parsed, out string error))
                 warning?.Invoke("[" + entry.Definition.Section + "] " + entry.Definition.Key +
                     " is disabled because its shortcut is invalid. The value '" + raw + "' was kept unchanged. " + error);
+            modifiers = parsed.MainKey == KeyCode.None ? Array.Empty<KeyCode>() : parsed.Modifiers.ToArray();
         }
     }
 }

@@ -9,7 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace SailwindFastForward
 {
-    [BepInPlugin(Id, "Sailwind Fast Forward", "1.2.1")]
+    [BepInPlugin(Id, "Sailwind Fast Forward", "1.3.0")]
     [BepInProcess("Sailwind.exe")]
     public sealed class Plugin : BaseUnityPlugin
     {
@@ -24,9 +24,10 @@ namespace SailwindFastForward
         private Action<string> cancelInput;
         private Action saveError;
         private Harmony harmony;
-        private FieldInfo saveBusy;
+        private AccessTools.FieldRef<SaveLoadManager, bool> saveBusy;
         private bool ready;
         private SpeedIndicator indicator;
+        private IndicatorOverlay overlay;
         private ConfigurationManagerWindow configurationManager;
         private static Plugin instance;
 
@@ -39,14 +40,18 @@ namespace SailwindFastForward
             autosave = new SaveContinuation(() => Cancel("save continuation unavailable"));
             settings = new PluginSettings(Config, message => Logger.LogWarning(message));
             indicator = new SpeedIndicator(message => Logger.LogWarning(message));
+            overlay = gameObject.AddComponent<IndicatorOverlay>();
+            overlay.Configure(DrawIndicator);
+            settings.ShowIndicator.SettingChanged += (_, __) => SyncOverlay();
             configurationManager = new ConfigurationManagerWindow(() =>
                 Chainloader.PluginInfos.TryGetValue(ConfigurationManagerWindow.PluginId, out var plugin) && plugin.Instance
                     ? plugin.Instance : null, message => Logger.LogWarning(message));
             try
             {
-                saveBusy = AccessTools.Field(typeof(SaveLoadManager), "busy");
-                if (saveBusy == null || saveBusy.FieldType != typeof(bool))
+                var saveBusyField = AccessTools.Field(typeof(SaveLoadManager), "busy");
+                if (saveBusyField == null || saveBusyField.FieldType != typeof(bool))
                     throw new MissingFieldException("SaveLoadManager.busy");
+                saveBusy = AccessTools.FieldRefAccess<SaveLoadManager, bool>(saveBusyField);
                 harmony = new Harmony(Id);
                 // Pause captures the old scale synchronously; Update alone is too late.
                 PatchBoundary(typeof(StartMenu), "GameToSettings", Type.EmptyTypes);
@@ -71,7 +76,8 @@ namespace SailwindFastForward
                 SceneManager.activeSceneChanged += OnActiveSceneChanged;
                 SceneManager.sceneLoaded += OnSceneLoaded;
                 ready = true;
-                Logger.LogInfo($"Ready. {settings.Hotkey.Value} to cycle. {settings.ResetHotkey.Value} to return to 1x. Hold {settings.HoldHotkey.Value} for {settings.HoldSpeed.Value}x.");
+                SyncOverlay();
+                Logger.LogInfo($"Ready. {settings.Hotkey.Value} to cycle. {settings.ResetHotkey.Value} to return to 1x. Hold {settings.HoldHotkey.Value} for {settings.EffectiveHoldSpeed}x.");
             }
             catch (Exception error)
             {
@@ -95,10 +101,10 @@ namespace SailwindFastForward
         {
             if (instance == null || !instance.ready || instance.settings == null) return;
             if (__originalMethod.DeclaringType == typeof(SaveLoadManager) &&
-                __originalMethod.Name == "SaveGame" && instance.autosave.TryEnterSave(instance.CanContinueHold(),
-                    (bool)instance.saveBusy.GetValue(__instance))) return;
+                __originalMethod.Name == "SaveGame" && instance.autosave.TryEnterSave(instance.CanContinueHold(HardBlockReason() != null),
+                    instance.saveBusy((SaveLoadManager)__instance))) return;
             if (__originalMethod.DeclaringType == typeof(Sleep) && __originalMethod.Name == "FallAsleep" &&
-                !HoldPolicy.Blocks(HoldBoundary.SleepOrBed, instance.HoldIntent())) return;
+                !HoldPolicy.Blocks(HoldBoundary.SleepOrBed, instance.HoldIntent(HardBlockReason() != null))) return;
             instance.Cancel($"{__originalMethod.DeclaringType.Name}.{__originalMethod.Name}");
         }
 
@@ -124,7 +130,7 @@ namespace SailwindFastForward
                 manager.SaveGame(compressed);
                 return;
             }
-            bool alreadyBusy = (bool)plugin.saveBusy.GetValue(manager);
+            bool alreadyBusy = plugin.saveBusy(manager);
             if (plugin.settings.CancelOnAutosave.Value) plugin.Cancel("timer autosave");
             plugin.autosave.Begin(!plugin.settings.CancelOnAutosave.Value && plugin.speed.Active && !alreadyBusy);
             try { manager.SaveGame(compressed); }
@@ -133,7 +139,7 @@ namespace SailwindFastForward
                 SaveErrorBoundary.Handle(error, plugin.saveError);
                 throw;
             }
-            finally { plugin.autosave.End((bool)plugin.saveBusy.GetValue(manager)); }
+            finally { plugin.autosave.End(plugin.saveBusy(manager)); }
         }
 
         private static string HardBlockReason()
@@ -146,32 +152,40 @@ namespace SailwindFastForward
             return null;
         }
 
-        private string BlockReason()
+        private string BlockReason(out bool? inventoryChecked)
         {
+            inventoryChecked = null;
             string hardBlock = HardBlockReason();
             if (hardBlock != null) return hardBlock;
             // loadingScenes and loadingBoatLocalItems also describe routine island/boat streaming.
-            bool holdIntent = HoldIntent();
+            bool? holdIntent = null;
+            bool GetHoldIntent() => holdIntent ?? (holdIntent = HoldIntent(false)).Value;
             if ((GameState.sleeping || GameState.eyesFullyClosed || Sleep.timeskipSleep ||
-                GameState.justWokeUp || GameState.inBed) && HoldPolicy.Blocks(HoldBoundary.SleepOrBed, holdIntent)) return "sleep/bed";
-            if (GameState.recovering && HoldPolicy.Blocks(HoldBoundary.Recovery, holdIntent)) return "recovery";
-            if (GameState.currentShipyard && HoldPolicy.Blocks(HoldBoundary.Shipyard, holdIntent)) return "shipyard";
-            if (EconomyUI.instance && EconomyUI.instance.uiActive && HoldPolicy.Blocks(HoldBoundary.Economy, holdIntent)) return "economy menu";
-            if (GameState.inCursorMenu && ConfigurationManagerWindow.BlocksCursorMenu(true, InventoryOpen(),
-                configurationManager.IsOpen(), NativeCursorMenuOpen()) &&
-                HoldPolicy.Blocks(HoldBoundary.CursorMenu, holdIntent)) return "cursor menu";
-            if (!SaveLoadManager.instance) return "save unavailable";
-            if (autosave.BlocksBusySave((bool)saveBusy.GetValue(SaveLoadManager.instance), settings.CancelOnAutosave.Value,
-                CanContinueHold())) return "save busy";
+                GameState.justWokeUp || GameState.inBed) && HoldPolicy.Blocks(HoldBoundary.SleepOrBed, GetHoldIntent())) return "sleep/bed";
+            if (GameState.recovering && HoldPolicy.Blocks(HoldBoundary.Recovery, GetHoldIntent())) return "recovery";
+            if (GameState.currentShipyard && HoldPolicy.Blocks(HoldBoundary.Shipyard, GetHoldIntent())) return "shipyard";
+            if (EconomyUI.instance && EconomyUI.instance.uiActive && HoldPolicy.Blocks(HoldBoundary.Economy, GetHoldIntent())) return "economy menu";
+            if (GameState.inCursorMenu)
+            {
+                bool inv = InventoryOpen();
+                inventoryChecked = inv;
+                if (ConfigurationManagerWindow.BlocksCursorMenu(true, inv, configurationManager.IsOpen(), NativeCursorMenuOpen()) &&
+                    HoldPolicy.Blocks(HoldBoundary.CursorMenu, GetHoldIntent())) return "cursor menu";
+            }
+            var saveManager = SaveLoadManager.instance;
+            if (!saveManager) return "save unavailable";
+            bool busy = saveBusy(saveManager);
+            if (autosave.BlocksBusySave(busy, settings.CancelOnAutosave.Value, busy && CanContinueHold(false)))
+                return "save busy";
             return null;
         }
 
-        private bool HoldIntent() => settings != null && HardBlockReason() == null && holdInput.HasIntent(Time.timeScale, speed.SelectedSpeed,
-            Application.isFocused, settings.HoldHotkey.Value, Input.GetKeyDown, Input.GetKey);
+        private bool HoldIntent(bool hardBlocked) => settings != null && !hardBlocked && holdInput.HasIntent(Time.timeScale,
+            speed.SelectedSpeed, Application.isFocused, settings.HoldHotkey.MainKey, settings.HoldHotkey.Modifiers,
+            Input.GetKeyDown, Input.GetKey);
 
-        private bool CanContinueHold() => HoldPolicy.CanContinue(holdInput, speed, Time.timeScale,
-            HotkeyInput.IsHeld(settings.HoldHotkey.Value.MainKey, settings.HoldHotkey.Value.Modifiers, Input.GetKey),
-            HardBlockReason() != null);
+        private bool CanContinueHold(bool hardBlocked) => HoldPolicy.CanContinue(holdInput, speed, Time.timeScale,
+            HotkeyInput.IsHeld(settings.HoldHotkey.MainKey, settings.HoldHotkey.Modifiers, Input.GetKey), hardBlocked);
 
         private static bool InventoryOpen() => PlayerNeedsUI.instance && PlayerNeedsUI.instance.IsActive();
 
@@ -199,19 +213,36 @@ namespace SailwindFastForward
         private void Update()
         {
             if (!ready) return;
-            indicator.Update(!GameState.playing || GameState.currentlyLoading ||
-                GameState.justStarted || GameState.changingStartRegion);
+            if (settings.ShowIndicator.Value)
+                indicator.Update(!GameState.playing || GameState.currentlyLoading ||
+                    GameState.justStarted || GameState.changingStartRegion,
+                    settings.IndicatorBackground.Value == IndicatorBackground.Scroll);
             try
             {
-                string reason = BlockReason();
-                bool inventory = reason == null && InventoryOpen();
-                bool moving = reason == null && !inventory && MovementRequested();
+                int effectiveMax = settings.EffectiveMaxSpeed;
+                int effectiveHold = settings.EffectiveHoldSpeed;
+                bool focused = Application.isFocused;
+                bool cycleMainDown = focused && settings.Hotkey.MainKey != KeyCode.None && Input.GetKeyDown(settings.Hotkey.MainKey);
+                if (!speed.Active && !holdInput.Active)
+                {
+                    bool holdMainHeld = settings.HoldHotkey.MainKey != KeyCode.None && Input.GetKey(settings.HoldHotkey.MainKey);
+                    bool resetMainDown = focused && settings.ResetHotkey.MainKey != KeyCode.None && Input.GetKeyDown(settings.ResetHotkey.MainKey);
+                    if (!holdMainHeld && !cycleMainDown && !resetMainDown)
+                    {
+                        holdInput.TickIdle(settings.HoldHotkey.Value, effectiveHold);
+                        return;
+                    }
+                }
+                string reason = BlockReason(out bool? inventoryChecked);
+                bool needActivityLimit = reason == null && !holdInput.Active && (speed.Active || cycleMainDown);
+                bool inventory = needActivityLimit && (inventoryChecked ?? InventoryOpen());
+                bool moving = needActivityLimit && !inventory && MovementRequested();
                 int effectiveMaximum = (inventory || moving)
-                    ? Math.Min(settings.MaxSpeed.Value, settings.MovementInventoryMaxSpeed.Value) : settings.MaxSpeed.Value;
+                    ? Math.Min(effectiveMax, settings.EffectiveMovementInventoryMaxSpeed) : effectiveMax;
                 float previous = Time.timeScale;
-                var action = holdInput.Dispatch(speed, previous, settings.MaxSpeed.Value, settings.MovementInventoryMaxSpeed.Value,
-                    effectiveMaximum, Application.isFocused, reason, settings.Hotkey.Value, settings.ResetHotkey.Value,
-                    settings.HoldHotkey.Value, settings.HoldSpeed.Value, Input.GetKeyDown, Input.GetKey, cancelInput, resetHotkey);
+                var action = holdInput.Dispatch(speed, previous, effectiveMax, effectiveMaximum, focused, reason,
+                    settings.Hotkey, settings.ResetHotkey, settings.HoldHotkey, effectiveHold,
+                    Input.GetKeyDown, Input.GetKey, cancelInput, resetHotkey);
                 if (action == SpeedInputAction.Limit)
                     ApplySelectedSpeed(previous, inventory ? "inventory speed limit" : "movement speed limit");
                 else if (action == SpeedInputAction.Cycle)
@@ -234,6 +265,7 @@ namespace SailwindFastForward
             Time.timeScale = speed.SelectedSpeed;
             if (speed.Active) background.Enable();
             else background.Restore();
+            SyncOverlay();
             Logger.LogInfo($"{previous}x -> {Time.timeScale}x ({reason})");
             LogNeeds();
         }
@@ -247,6 +279,7 @@ namespace SailwindFastForward
             if (speed.Release(previous, HoldPolicy.NativeSleepOwnsSpeed(GameState.sleeping, GameState.eyesFullyClosed)))
                 Time.timeScale = 1f;
             background.Restore();
+            SyncOverlay();
             Logger.LogInfo($"Fast-forward off ({reason}). Scale {previous} -> {Time.timeScale}.");
             LogNeeds();
         }
@@ -259,7 +292,12 @@ namespace SailwindFastForward
                 $"sunRate={Sun.sun.timescale:F5}, godMode={PlayerNeeds.instance.godMode}.");
         }
 
-        private void OnGUI()
+        private void SyncOverlay()
+        {
+            if (overlay) overlay.enabled = ready && speed.Active && settings != null && settings.ShowIndicator.Value;
+        }
+
+        private void DrawIndicator()
         {
             if (!ready || !speed.Active || Time.timeScale != speed.SelectedSpeed || !settings.ShowIndicator.Value) return;
             indicator.Draw(speed.SelectedSpeed, settings.IndicatorScale.Value, settings.IndicatorBackground.Value);
@@ -284,6 +322,12 @@ namespace SailwindFastForward
         private void OnDestroy()
         {
             ready = false;
+            if (overlay)
+            {
+                overlay.enabled = false;
+                Destroy(overlay);
+                overlay = null;
+            }
             indicator?.Dispose();
             Cancel("plugin destroyed");
             SceneManager.activeSceneChanged -= OnActiveSceneChanged;

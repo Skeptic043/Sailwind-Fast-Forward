@@ -101,15 +101,18 @@ internal static class ShortcutChecks
         var heldKeys = new HashSet<KeyCode> { KeyCode.Mouse4, KeyCode.LeftShift, KeyCode.W };
         int cancellations = 0;
         Action<string> cancel = _ => { cancellations++; holdState.Invalidate(); speed.Release(4f); };
-        var acquired = holdState.Dispatch(speed, 1f, 8, 2, 2, true, null, active.Hotkey.Value, active.ResetHotkey.Value,
-            active.HoldHotkey.Value, 4, key => key == KeyCode.Mouse4, heldKeys.Contains, cancel, () => cancel("reset"));
-        check(acquired == SpeedInputAction.Hold && holdState.Active, "real configured spaced chord acquires production hold state");
+        var acquired = holdState.Dispatch(speed, 1f, 8, 2, true, null, active.Hotkey, active.ResetHotkey,
+            active.HoldHotkey, 4, key => key == KeyCode.Mouse4, heldKeys.Contains, cancel, () => cancel("reset"));
+        check(acquired == SpeedInputAction.Hold && holdState.Active &&
+            active.HoldHotkey.MainKey == KeyCode.Mouse4 && active.HoldHotkey.Modifiers.SequenceEqual(new[] { KeyCode.LeftShift }),
+            "real configured spaced chord acquires production hold state and caches modifiers");
         activeFile.TryGetEntry<string>("Controls", "HoldHotkey", out var activeRaw);
         activeRaw.Value = "broken binding";
-        var stopped = holdState.Dispatch(speed, 4f, 8, 2, 2, true, null, active.Hotkey.Value, active.ResetHotkey.Value,
-            active.HoldHotkey.Value, 4, _ => false, heldKeys.Contains, cancel, () => cancel("reset"));
+        var stopped = holdState.Dispatch(speed, 4f, 8, 2, true, null, active.Hotkey, active.ResetHotkey,
+            active.HoldHotkey, 4, _ => false, heldKeys.Contains, cancel, () => cancel("reset"));
         check(stopped == SpeedInputAction.Cancel && cancellations == 1 && !holdState.Active && !speed.Active &&
-            activeRaw.Value == "broken binding", "invalid raw edit cancels active hold without erasing the invalid text");
+            active.HoldHotkey.MainKey == KeyCode.None && active.HoldHotkey.Modifiers.Length == 0 &&
+            activeRaw.Value == "broken binding", "invalid raw edit cancels active hold and clears cached modifiers without erasing the invalid text");
     }
 
     private static ShortcutSetting Select(PluginSettings settings, string key) =>

@@ -202,7 +202,7 @@ internal static class HoldChecks
         internal SpeedInputAction Step()
         {
             string blocked = Blocked ?? (Autosave.BlocksBusySave(Busy, CancelOnAutosave) ? "save busy" : null);
-            var action = State.Dispatch(Speed, Scale, Maximum, 2, Math.Min(Maximum, Effective), Focused, blocked,
+            var action = State.Dispatch(Speed, Scale, Maximum, Math.Min(Maximum, Effective), Focused, blocked,
                 new KeyboardShortcut(KeyCode.F7), new KeyboardShortcut(KeyCode.F8), Binding, Requested,
                 Down.Contains, Keys.Contains, Cancel, () => Cancel("reset"));
             if (action == SpeedInputAction.Hold || action == SpeedInputAction.Limit || action == SpeedInputAction.Cycle)

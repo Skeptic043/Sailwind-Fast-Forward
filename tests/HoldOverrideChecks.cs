@@ -206,7 +206,7 @@ internal static class HoldOverrideChecks
             string blocked = Blocked ?? (Boundary.HasValue && HoldPolicy.Blocks(Boundary.Value, intent) ? Boundary.ToString() : null);
             if (NativeSleep) blocked = "native sleep";
             if (Save.BlocksBusySave(Busy, false, Eligible())) blocked = blocked ?? "save busy";
-            var action = State.Dispatch(Speed, Scale, Maximum, ActivityMaximum, Math.Min(Maximum, ActivityMaximum),
+            var action = State.Dispatch(Speed, Scale, Maximum, Math.Min(Maximum, ActivityMaximum),
                 Focused, blocked, new KeyboardShortcut(KeyCode.F7), new KeyboardShortcut(KeyCode.F8), Binding, Requested,
                 Down.Contains, Keys.Contains, Cancel, () => Cancel("reset"));
             if (action == SpeedInputAction.Hold || action == SpeedInputAction.Limit || action == SpeedInputAction.Cycle)

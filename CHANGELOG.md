@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+### Added
+- Added `EnableExperimentalSpeeds` (off by default) to gate 16x and 32x speeds behind an explicit opt-in checkbox. When disabled, `MaxSpeed`, `HoldSpeed` and `MovementInventoryMaxSpeed` are capped at 8x without changing your saved config values
+
+### Changed
+- Reduced per-frame CPU and memory overhead while fast-forward is idle and active
+
 ## 1.2.1
 
 ### Added

@@ -9,6 +9,8 @@ namespace SailwindFastForward
     // belongs to this indicator. Cosmetic failures never affect speed ownership.
     internal sealed class SpeedIndicator : IDisposable
     {
+        private static readonly FieldInfo ChooseIslandUIField = typeof(StartMenu).GetField("chooseIslandUI",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         private readonly Action<string> warning;
         private Font font;
         private FontStyle fontStyle;
@@ -21,10 +23,13 @@ namespace SailwindFastForward
         private GUIStyle boxStyle;
         private GUIStyle textStyle;
         private float styleScale;
+        private float cachedSpeed = float.NaN;
+        private string cachedMultiplier;
+        private string cachedLabel;
 
         internal SpeedIndicator(Action<string> warning) { this.warning = warning; }
 
-        internal void Update(bool canPrepareScroll)
+        internal void Update(bool canPrepareScroll, bool wantScroll)
         {
             try
             {
@@ -34,29 +39,33 @@ namespace SailwindFastForward
                     scroll = null;
                     scrollAttempted = false;
                 }
-                if (font && (!canPrepareScroll || scroll && scroll.IsCreated() || scrollAttempted)) return;
+                bool needScroll = wantScroll && canPrepareScroll && !(scroll && scroll.IsCreated()) && !scrollAttempted;
+                if (font && !needScroll) return;
                 if (Time.unscaledTime < nextLookup) return;
                 nextLookup = Time.unscaledTime + 2f;
                 // The native menu exists even when its child panels are hidden.
                 var menu = UnityEngine.Object.FindObjectOfType<StartMenu>();
                 if (!menu) return;
-                var field = typeof(StartMenu).GetField("chooseIslandUI", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                var root = (field?.GetValue(menu) as GameObject)?.transform;
+                var root = (ChooseIslandUIField?.GetValue(menu) as GameObject)?.transform;
                 if (!root) { Warn("Sailwind's menu templates were not found. Using the original display style."); return; }
-                var text = root.Find("button confirm/text")?.GetComponent<TextMesh>();
-                if (text && text.font)
+                if (!font)
                 {
-                    font = text.font;
-                    fontStyle = FontStyle.Normal;
-                    ink = text.color;
-                    ink.a = 1f;
-                    multiplier = font.HasCharacter('\u00d7') ? "\u00d7" : "x";
-                    boxStyle = null;
+                    var text = root.Find("button confirm/text")?.GetComponent<TextMesh>();
+                    if (text && text.font)
+                    {
+                        font = text.font;
+                        fontStyle = FontStyle.Normal;
+                        ink = text.color;
+                        ink.a = 1f;
+                        multiplier = font.HasCharacter('\u00d7') ? "\u00d7" : "x";
+                        boxStyle = null;
+                        cachedLabel = null;
+                    }
                 }
                 // Camera rendering and its validation readback can stall a frame.
                 // Prepare in a menu/loading window, never when a player selects
                 // the background during normal gameplay.
-                if (canPrepareScroll && !scroll && !scrollAttempted)
+                if (needScroll)
                 {
                     var donor = root.Find("bg");
                     if (!donor) return;
@@ -69,6 +78,7 @@ namespace SailwindFastForward
 
         internal void Draw(float speed, float scale, IndicatorBackground background)
         {
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
             try
             {
                 if (boxStyle == null || styleScale != scale)
@@ -91,20 +101,25 @@ namespace SailwindFastForward
                         padding = boxStyle.padding
                     };
                 }
+                if (cachedLabel == null || cachedSpeed != speed || !ReferenceEquals(cachedMultiplier, multiplier))
+                {
+                    cachedSpeed = speed;
+                    cachedMultiplier = multiplier;
+                    cachedLabel = speed + " " + multiplier;
+                }
                 var rect = new Rect(Screen.width - 16 - 60 * scale, 16, 60 * scale, 28 * scale);
-                string label = speed + " " + multiplier;
                 if (background == IndicatorBackground.None)
                 {
                     textStyle.normal.textColor = boxStyle.normal.textColor;
-                    GUI.Label(rect, label, textStyle);
+                    GUI.Label(rect, cachedLabel, textStyle);
                 }
                 else if (background == IndicatorBackground.Scroll && scroll && scroll.IsCreated())
                 {
                     GUI.DrawTexture(rect, scroll, ScaleMode.StretchToFill, true);
                     textStyle.normal.textColor = ink;
-                    GUI.Label(rect, label, textStyle);
+                    GUI.Label(rect, cachedLabel, textStyle);
                 }
-                else GUI.Box(rect, label, boxStyle);
+                else GUI.Box(rect, cachedLabel, boxStyle);
             }
             catch (Exception error) { Warn("Speed indicator could not be drawn. " + error.Message); }
         }
@@ -229,5 +244,19 @@ namespace SailwindFastForward
             scroll = null;
             Invalidate();
         }
+    }
+
+    // Separate component so Unity skips OnGUI marshaling completely while inactive or hidden.
+    internal sealed class IndicatorOverlay : MonoBehaviour
+    {
+        private Action draw;
+
+        internal void Configure(Action draw)
+        {
+            this.draw = draw;
+            enabled = false;
+        }
+
+        private void OnGUI() => draw?.Invoke();
     }
 }

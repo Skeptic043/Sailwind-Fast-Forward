@@ -118,7 +118,7 @@ internal static class ConfigurationManagerChecks
             bool intentionalHold = Hold.HasIntent(Scale, Speed.SelectedSpeed, true, holdShortcut, Down.Contains, Keys.Contains);
             string reason = Blocked ?? (ConfigurationManagerWindow.BlocksCursorMenu(Cursor, false, ConfigurationOpen, NativeCursorMenu) &&
                 HoldPolicy.Blocks(HoldBoundary.CursorMenu, intentionalHold) ? "cursor menu" : null);
-            var action = Hold.Dispatch(Speed, Scale, 4, 2, 4, true, reason,
+            var action = Hold.Dispatch(Speed, Scale, 4, 4, true, reason,
                 new KeyboardShortcut(KeyCode.F7), new KeyboardShortcut(KeyCode.F8), holdShortcut, 8,
                 Down.Contains, Keys.Contains, Cancel, () => Cancel("reset"));
             if (action == SpeedInputAction.Cycle || action == SpeedInputAction.Hold || action == SpeedInputAction.Limit)

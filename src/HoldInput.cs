@@ -17,26 +17,66 @@ namespace SailwindFastForward
 
         internal void Invalidate() => phase = Phase.Suppressed;
 
+        internal void TickIdle(KeyboardShortcut hold, int holdSpeed)
+        {
+            configured = true;
+            previousHold = hold;
+            previousSpeed = holdSpeed;
+            sampledMainHeld = false;
+            if (phase == Phase.Suppressed) phase = Phase.Idle;
+        }
+
         internal bool HasIntent(float current, float selected, bool focused, KeyboardShortcut hold,
             Func<KeyCode, bool> getKeyDown, Func<KeyCode, bool> getKey) =>
             current == selected && HotkeyInput.IsHeld(hold.MainKey, hold.Modifiers, getKey) &&
             (Active || (phase == Phase.Idle && focused && getKeyDown(hold.MainKey)));
 
-        internal SpeedInputAction Dispatch(SpeedOwnership speed, float current, int maximum, int activityMaximum,
+        internal bool HasIntent(float current, float selected, bool focused, KeyCode holdMain, KeyCode[] holdModifiers,
+            Func<KeyCode, bool> getKeyDown, Func<KeyCode, bool> getKey) =>
+            current == selected && HotkeyInput.IsHeld(holdMain, holdModifiers, getKey) &&
+            (Active || (phase == Phase.Idle && focused && getKeyDown(holdMain)));
+
+        internal SpeedInputAction Dispatch(SpeedOwnership speed, float current, int maximum,
             int effectiveMaximum, bool focused, string blocked, KeyboardShortcut cycle, KeyboardShortcut reset,
             KeyboardShortcut hold, int holdSpeed, Func<KeyCode, bool> getKeyDown, Func<KeyCode, bool> getKey,
             Action<string> cancel, Action resetAction)
         {
             bool mainHeld = hold.MainKey != KeyCode.None && getKey(hold.MainKey);
+            bool chordHeld = mainHeld && HotkeyInput.IsHeld(hold.MainKey, hold.Modifiers, getKey);
+            bool resetDown = focused && HotkeyInput.IsDown(reset.MainKey, reset.Modifiers, getKeyDown, getKey);
+            bool holdDown = mainHeld && getKeyDown(hold.MainKey);
+            bool cycleDown = focused && HotkeyInput.IsDown(cycle.MainKey, cycle.Modifiers, getKeyDown, getKey);
+            return DispatchCore(speed, current, maximum, effectiveMaximum, focused, blocked,
+                hold, holdSpeed, mainHeld, chordHeld, holdDown, resetDown, cycleDown, cancel, resetAction);
+        }
+
+        internal SpeedInputAction Dispatch(SpeedOwnership speed, float current, int maximum,
+            int effectiveMaximum, bool focused, string blocked, ShortcutSetting cycle, ShortcutSetting reset,
+            ShortcutSetting hold, int holdSpeed, Func<KeyCode, bool> getKeyDown, Func<KeyCode, bool> getKey,
+            Action<string> cancel, Action resetAction)
+        {
+            bool mainHeld = hold.MainKey != KeyCode.None && getKey(hold.MainKey);
+            bool chordHeld = mainHeld && HotkeyInput.IsHeld(hold.MainKey, hold.Modifiers, getKey);
+            bool resetDown = focused && HotkeyInput.IsDown(reset.MainKey, reset.Modifiers, getKeyDown, getKey);
+            bool holdDown = mainHeld && getKeyDown(hold.MainKey);
+            bool cycleDown = focused && HotkeyInput.IsDown(cycle.MainKey, cycle.Modifiers, getKeyDown, getKey);
+            return DispatchCore(speed, current, maximum, effectiveMaximum, focused, blocked,
+                hold.Value, holdSpeed, mainHeld, chordHeld, holdDown, resetDown, cycleDown, cancel, resetAction);
+        }
+
+        private SpeedInputAction DispatchCore(SpeedOwnership speed, float current, int maximum,
+            int effectiveMaximum, bool focused, string blocked, KeyboardShortcut hold, int holdSpeed,
+            bool mainHeld, bool chordHeld, bool holdDown, bool resetDown, bool cycleDown,
+            Action<string> cancel, Action resetAction)
+        {
             sampledMainHeld = mainHeld;
-            bool chordHeld = HotkeyInput.IsHeld(hold.MainKey, hold.Modifiers, getKey);
             bool changed = configured && (!previousHold.Equals(hold) || previousSpeed != holdSpeed);
             configured = true;
             previousHold = hold;
             previousSpeed = holdSpeed;
 
             if (phase == Phase.Suppressed && !mainHeld) phase = Phase.Idle;
-            if (focused && HotkeyInput.IsDown(reset.MainKey, reset.Modifiers, getKeyDown, getKey))
+            if (resetDown)
             {
                 Invalidate();
                 resetAction();
@@ -61,7 +101,7 @@ namespace SailwindFastForward
             }
             if (mainHeld)
             {
-                if (phase == Phase.Idle && chordHeld && getKeyDown(hold.MainKey))
+                if (phase == Phase.Idle && chordHeld && holdDown)
                 {
                     int requested = holdSpeed;
                     if (speed.TrySelect(current, requested))
@@ -75,8 +115,9 @@ namespace SailwindFastForward
                 Invalidate();
                 if (chordHeld) return speed.TryLimit(current, effectiveMaximum) ? SpeedInputAction.Limit : SpeedInputAction.None;
             }
-            return HotkeyInput.Dispatch(speed, current, effectiveMaximum, focused, cycle, reset,
-                getKeyDown, getKey, resetAction);
+            if (speed.TryLimit(current, effectiveMaximum)) return SpeedInputAction.Limit;
+            if (!cycleDown || effectiveMaximum == 1) return SpeedInputAction.None;
+            return speed.TryCycle(current, effectiveMaximum) ? SpeedInputAction.Cycle : SpeedInputAction.Unavailable;
         }
 
         private SpeedInputAction Cancel(Action<string> cancel, string reason)

@@ -9,6 +9,14 @@ namespace SailwindFastForward
 
     internal static class HotkeyInput
     {
+        internal static bool IsHeld(KeyCode mainKey, KeyCode[] modifiers, Func<KeyCode, bool> getKey)
+        {
+            if (mainKey == KeyCode.None || !getKey(mainKey)) return false;
+            for (int i = 0; i < modifiers.Length; i++)
+                if (!getKey(modifiers[i])) return false;
+            return true;
+        }
+
         internal static bool IsHeld(KeyCode mainKey, IEnumerable<KeyCode> modifiers, Func<KeyCode, bool> getKey)
         {
             if (mainKey == KeyCode.None || !getKey(mainKey)) return false;
@@ -37,6 +45,15 @@ namespace SailwindFastForward
 
         // BepInEx KeyboardShortcut.IsDown rejects unrelated held keyboard keys.
         // Sailing controls must remain usable while toggling either direction.
+        internal static bool IsDown(KeyCode mainKey, KeyCode[] modifiers,
+            Func<KeyCode, bool> getKeyDown, Func<KeyCode, bool> getKey)
+        {
+            if (mainKey == KeyCode.None || !getKeyDown(mainKey)) return false;
+            for (int i = 0; i < modifiers.Length; i++)
+                if (!getKey(modifiers[i])) return false;
+            return true;
+        }
+
         internal static bool IsDown(KeyCode mainKey, IEnumerable<KeyCode> modifiers,
             Func<KeyCode, bool> getKeyDown, Func<KeyCode, bool> getKey)
         {

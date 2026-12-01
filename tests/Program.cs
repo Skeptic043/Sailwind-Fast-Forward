@@ -411,9 +411,10 @@ static class ConfigurationChecks
         check(fresh.HoldHotkey.Value.Equals(new KeyboardShortcut(KeyCode.F9)) && fresh.HoldSpeed.Value == 4,
             "real config binds F9 hold and 4x hold defaults");
         check(fresh.MaxSpeed.Value == 4 && fresh.MovementInventoryMaxSpeed.Value == 2 &&
-            !fresh.CancelOnAutosave.Value && fresh.ShowIndicator.Value, "all previous config defaults are preserved");
+            !fresh.EnableExperimentalSpeeds.Value && !fresh.CancelOnAutosave.Value && fresh.ShowIndicator.Value,
+            "all previous config defaults are preserved and experimental speeds default off");
         string[] entries = { "[Controls]", "\nHotkey =", "\nResetHotkey =", "\nHoldHotkey =", "[Display]", "\nShowIndicator =",
-            "[Simulation]", "\nMaxSpeed =", "\nHoldSpeed =", "\nMovementInventoryMaxSpeed =", "\nCancelOnAutosave =" };
+            "[Simulation]", "\nEnableExperimentalSpeeds =", "\nMaxSpeed =", "\nHoldSpeed =", "\nMovementInventoryMaxSpeed =", "\nCancelOnAutosave =" };
         int previousIndex = -1;
         foreach (string entry in entries)
         {
@@ -425,6 +426,7 @@ static class ConfigurationChecks
             "real serializer documents both supported speed limits");
         check(generated.Contains("32 adds no lower limit.") && !generated.Contains("8 adds no lower limit."),
             "generated activity-limit help describes the new highest supported speed");
+        check(!generated.Contains(";"), "generated configuration descriptions contain no semicolons");
 
         foreach (int maximum in new[] { 16, 32 })
         foreach (int heldSpeed in new[] { 16, 32 })
@@ -436,7 +438,19 @@ static class ConfigurationChecks
             var higherFile = new ConfigFile(higherPath, false);
             var higher = new PluginSettings(higherFile);
             check(higher.MaxSpeed.Value == maximum && higher.HoldSpeed.Value == heldSpeed &&
-                higher.MovementInventoryMaxSpeed.Value == activity, "real loader binds independent higher speeds and existing activity cap " + activity);
+                higher.MovementInventoryMaxSpeed.Value == activity && !higher.EnableExperimentalSpeeds.Value,
+                "real loader preserves saved higher speeds while experimental checkbox defaults off for activity cap " + activity);
+            check(higher.EffectiveMaxSpeed == 8 && higher.EffectiveHoldSpeed == 8 && higher.EffectiveMovementInventoryMaxSpeed == 8,
+                "disabled experimental checkbox caps effective cycle, hold and activity speeds at 8x");
+            higher.EnableExperimentalSpeeds.Value = true;
+            check(higher.EffectiveMaxSpeed == maximum && higher.EffectiveHoldSpeed == heldSpeed &&
+                higher.EffectiveMovementInventoryMaxSpeed == activity,
+                "enabling experimental checkbox activates saved 16x/32x speeds live");
+            higher.EnableExperimentalSpeeds.Value = false;
+            check(higher.MaxSpeed.Value == maximum && higher.HoldSpeed.Value == heldSpeed &&
+                higher.MovementInventoryMaxSpeed.Value == activity &&
+                higher.EffectiveMaxSpeed == 8 && higher.EffectiveHoldSpeed == 8 && higher.EffectiveMovementInventoryMaxSpeed == 8,
+                "disabling experimental checkbox re-caps at 8x without mutating saved config values");
             higherFile.Save();
             higherFile.SaveOnConfigSet = false;
             higher.MaxSpeed.Value = 4;
@@ -452,6 +466,56 @@ static class ConfigurationChecks
                 $"real loader reload/save/rebind preserves cycle {maximum} hold {heldSpeed} activity {activity}");
             check(rebound.Hotkey.Value.Equals(new KeyboardShortcut(KeyCode.F6, KeyCode.LeftControl)) && !rebound.ShowIndicator.Value &&
                 File.ReadAllText(higherPath).Contains("Preserved = untouched"), "higher-speed config round trip preserves unrelated settings");
+        }
+
+        // Verify live experimental toggle-off cancels active 16x/32x cycle and hold back to 1x.
+        foreach (int experimentalSpeed in new[] { 16, 32 })
+        {
+            string livePath = Path.Combine(scratch, $"live-experimental-{experimentalSpeed}.cfg");
+            var liveFile = new ConfigFile(livePath, false);
+            var live = new PluginSettings(liveFile);
+            live.EnableExperimentalSpeeds.Value = true;
+            live.MaxSpeed.Value = experimentalSpeed;
+            live.HoldSpeed.Value = experimentalSpeed;
+
+            var cycleSpeed = new SpeedOwnership();
+            var cycleHold = new HoldInput();
+            float scale = 1f;
+            while (cycleSpeed.SelectedSpeed < experimentalSpeed)
+            {
+                cycleSpeed.TryCycle(scale, live.EffectiveMaxSpeed);
+                scale = cycleSpeed.SelectedSpeed;
+            }
+            live.EnableExperimentalSpeeds.Value = false;
+            var cycleAction = cycleHold.Dispatch(cycleSpeed, scale, live.EffectiveMaxSpeed, live.EffectiveMaxSpeed,
+                true, null, live.Hotkey, live.ResetHotkey, live.HoldHotkey, live.EffectiveHoldSpeed,
+                _ => false, _ => false, _ => { if (cycleSpeed.Release(scale)) scale = 1f; }, () => { });
+            check(cycleAction == SpeedInputAction.Cancel && scale == 1f && !cycleSpeed.Active,
+                $"unchecking EnableExperimentalSpeeds cancels active cycle {experimentalSpeed}x to 1x");
+
+            live.EnableExperimentalSpeeds.Value = true;
+            var heldSpeed = new SpeedOwnership();
+            var heldInput = new HoldInput();
+            scale = 1f;
+            var startHold = heldInput.Dispatch(heldSpeed, scale, live.EffectiveMaxSpeed, live.EffectiveMaxSpeed,
+                true, null, live.Hotkey, live.ResetHotkey, live.HoldHotkey, live.EffectiveHoldSpeed,
+                k => k == KeyCode.F9, k => k == KeyCode.F9, _ => { if (heldSpeed.Release(scale)) scale = 1f; }, () => { });
+            if (startHold == SpeedInputAction.Hold) scale = heldSpeed.SelectedSpeed;
+            check(startHold == SpeedInputAction.Hold && scale == experimentalSpeed,
+                $"experimental hold starts at {experimentalSpeed}x when enabled");
+            live.EnableExperimentalSpeeds.Value = false;
+            var stopHold = heldInput.Dispatch(heldSpeed, scale, live.EffectiveMaxSpeed, live.EffectiveMaxSpeed,
+                true, null, live.Hotkey, live.ResetHotkey, live.HoldHotkey, live.EffectiveHoldSpeed,
+                _ => false, k => k == KeyCode.F9, _ => { if (heldSpeed.Release(scale)) scale = 1f; }, () => { });
+            check(stopHold == SpeedInputAction.Cancel && scale == 1f && !heldSpeed.Active && !heldInput.Active,
+                $"unchecking EnableExperimentalSpeeds cancels active hold {experimentalSpeed}x to 1x");
+            heldInput.TickIdle(live.HoldHotkey.Value, live.EffectiveHoldSpeed);
+            var rearmedHold = heldInput.Dispatch(heldSpeed, scale, live.EffectiveMaxSpeed, live.EffectiveMaxSpeed,
+                true, null, live.Hotkey, live.ResetHotkey, live.HoldHotkey, live.EffectiveHoldSpeed,
+                k => k == KeyCode.F9, k => k == KeyCode.F9, _ => { if (heldSpeed.Release(scale)) scale = 1f; }, () => { });
+            if (rearmedHold == SpeedInputAction.Hold) scale = heldSpeed.SelectedSpeed;
+            check(rearmedHold == SpeedInputAction.Hold && scale == 8f,
+                $"TickIdle rearms hold and subsequent hold caps at 8x after experimental {experimentalSpeed}x disabled");
         }
 
         string independentPath = Path.Combine(scratch, "independent-cycle-hold.cfg");

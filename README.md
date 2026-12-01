@@ -38,9 +38,10 @@ Settings are in `BepInEx/config/local.sailwind.fastforward.cfg` after the first 
 | Display | `ShowIndicator` | `true` | Show or hide the speed indicator. |
 | Display | `IndicatorScale` | `1` | Indicator size from `0.5` to `5` in `0.5` steps. `1` keeps the original size. |
 | Display | `IndicatorBackground` | `Simple` | Plain box, Sailwind style scroll, or text only. |
-| Simulation | `MaxSpeed` | `4` | Highest speed in cycle mode. Choose `2`, `4`, `8`, `16` or `32`. |
-| Simulation | `HoldSpeed` | `4` | Speed while holding the shortcut. Choose `2`, `4`, `8`, `16` or `32`, independently of `MaxSpeed`. |
-| Simulation | `MovementInventoryMaxSpeed` | `2` | Cycle-mode speed limit while moving or viewing inventory/stats. Choose `1`, `2`, `4`, `8`, `16` or `32`. Does not limit hold mode. |
+| Simulation | `EnableExperimentalSpeeds` | `false` | Allow `16` and `32` speed settings to take effect. When disabled, `MaxSpeed`, `HoldSpeed` and `MovementInventoryMaxSpeed` are capped at `8`. |
+| Simulation | `MaxSpeed` | `4` | Highest speed in cycle mode. Choose `2`, `4`, `8`, `16` or `32`. `16` and `32` require `EnableExperimentalSpeeds`. |
+| Simulation | `HoldSpeed` | `4` | Speed while holding the shortcut. Choose `2`, `4`, `8`, `16` or `32`, independently of `MaxSpeed`. `16` and `32` require `EnableExperimentalSpeeds`. |
+| Simulation | `MovementInventoryMaxSpeed` | `2` | Cycle-mode speed limit while moving or viewing inventory/stats. Choose `1`, `2`, `4`, `8`, `16` or `32`. `16` and `32` require `EnableExperimentalSpeeds`. Does not limit hold mode. |
 | Simulation | `CancelOnAutosave` | `false` | Cancel both cycle and hold fast-forward when an autosave starts. |
 
 ### Shortcuts

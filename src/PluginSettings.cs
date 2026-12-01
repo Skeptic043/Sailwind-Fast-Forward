@@ -7,16 +7,25 @@ namespace SailwindFastForward
     internal sealed class PluginSettings
     {
         private const string ShortcutHelp = " Add modifiers with +, for example LeftShift + Mouse4. Names ignore capitalization and accept spaces, such as left shift + mouse 4. Leave the value blank to disable this shortcut.";
+        internal const int StandardMaxSpeed = 8;
         internal ShortcutSetting Hotkey { get; }
         internal ShortcutSetting ResetHotkey { get; }
         internal ShortcutSetting HoldHotkey { get; }
         internal ConfigEntry<bool> ShowIndicator { get; }
         internal ConfigEntry<float> IndicatorScale { get; }
         internal ConfigEntry<IndicatorBackground> IndicatorBackground { get; }
+        internal ConfigEntry<bool> EnableExperimentalSpeeds { get; }
         internal ConfigEntry<int> MaxSpeed { get; }
         internal ConfigEntry<int> HoldSpeed { get; }
         internal ConfigEntry<int> MovementInventoryMaxSpeed { get; }
         internal ConfigEntry<bool> CancelOnAutosave { get; }
+
+        internal int EffectiveMaxSpeed => EffectiveSpeed(MaxSpeed.Value, EnableExperimentalSpeeds.Value);
+        internal int EffectiveHoldSpeed => EffectiveSpeed(HoldSpeed.Value, EnableExperimentalSpeeds.Value);
+        internal int EffectiveMovementInventoryMaxSpeed => EffectiveSpeed(MovementInventoryMaxSpeed.Value, EnableExperimentalSpeeds.Value);
+
+        internal static int EffectiveSpeed(int configured, bool allowExperimental) =>
+            allowExperimental ? configured : Math.Min(configured, StandardMaxSpeed);
 
         internal PluginSettings(ConfigFile config, Action<string> warning = null)
         {
@@ -41,14 +50,16 @@ namespace SailwindFastForward
                     new IndicatorScaleRange()));
             IndicatorBackground = BindIndicatorBackground(config);
 
+            EnableExperimentalSpeeds = config.Bind("Simulation", "EnableExperimentalSpeeds", false,
+                "Allow 16x and 32x speeds. When disabled, MaxSpeed, HoldSpeed and MovementInventoryMaxSpeed are capped at 8x. 16x and 32x are experimental and can cause physics instability.");
             MaxSpeed = config.Bind("Simulation", "MaxSpeed", 4,
-                new ConfigDescription("Maximum fast-forward speed for cycling. HoldSpeed is independent of this limit.",
+                new ConfigDescription("Maximum fast-forward speed for cycling. HoldSpeed is independent of this limit. 16 and 32 require EnableExperimentalSpeeds.",
                     new AcceptableValueList<int>(2, 4, 8, 16, 32)));
             HoldSpeed = config.Bind("Simulation", "HoldSpeed", 4,
-                new ConfigDescription("Fast-forward speed while holding HoldHotkey, independent of MaxSpeed. Holding ignores movement and inventory limits.",
+                new ConfigDescription("Fast-forward speed while holding HoldHotkey, independent of MaxSpeed. Holding ignores movement and inventory limits. 16 and 32 require EnableExperimentalSpeeds.",
                     new AcceptableValueList<int>(2, 4, 8, 16, 32)));
             MovementInventoryMaxSpeed = config.Bind("Simulation", "MovementInventoryMaxSpeed", 2,
-                new ConfigDescription("Cycle-mode speed limit while moving or viewing inventory, also bounded by MaxSpeed. Holding ignores this limit. 1 turns cycle-mode fast-forward off. 32 adds no lower limit. Ending the activity does not raise speed automatically.",
+                new ConfigDescription("Cycle-mode speed limit while moving or viewing inventory, also bounded by MaxSpeed. Holding ignores this limit. 1 turns cycle-mode fast-forward off. 32 adds no lower limit. 16 and 32 require EnableExperimentalSpeeds. Ending the activity does not raise speed automatically.",
                     new AcceptableValueList<int>(1, 2, 4, 8, 16, 32)));
             CancelOnAutosave = config.Bind("Simulation", "CancelOnAutosave", false,
                 "Turn off fast-forward when an autosave starts, including while holding. When disabled, active fast-forward continues during autosaves. Loading always cancels fast-forward. Manual saves cancel cycle mode but allow an active hold to continue.");

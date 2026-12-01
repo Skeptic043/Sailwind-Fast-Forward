@@ -110,7 +110,7 @@ internal static class CompatibilityChecks
         internal void Activate() => Step(true);
         internal void Step(bool down)
         {
-            var action = input.Dispatch(Speed, Scale, 8, 2, 4, true, null,
+            var action = input.Dispatch(Speed, Scale, 8, 4, true, null,
                 new KeyboardShortcut(KeyCode.F7), new KeyboardShortcut(KeyCode.F8), new KeyboardShortcut(KeyCode.F9), 4,
                 key => down && key == (held ? KeyCode.F9 : KeyCode.F7), key => held && key == KeyCode.F9,
                 _ => Cancel(), Cancel);
