@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+### New
+- Added 3x, 5x, 6x and 7x speeds (thank you Mad on Discord for the suggestion)
+- Added `Cycle Speeds` settings to choose which fast forward speeds are enabled
+
 ## 1.3.0
 
 ### Added

@@ -196,7 +196,31 @@ foreach (int owned in new[] { 2, 4, 8, 16, 32 })
     Check(menuCycle.TryCycle(1f, 8) && menuCycle.SelectedSpeed == 2f,
         $"after cancel from {owned}x, next explicit activation starts at 2x");
 }
-foreach (int invalidMaximum in new[] { -1, 0, 1, 3, 12, 64 })
+// Chosen cycle speeds: each press steps to the next enabled speed, and the maximum is always included.
+var chosen = new SpeedOwnership(s => s == 3 || s == 5 || s == 6);
+float chosenScale = 1f;
+foreach (int next in new[] { 3, 5, 6, 8 })
+{
+    Check(chosen.TryCycle(chosenScale, 8) && chosen.SelectedSpeed == next, $"chosen cycle {chosenScale}x -> {next}x");
+    chosenScale = chosen.SelectedSpeed;
+}
+Check(chosen.TryCycle(chosenScale, 8) && chosen.SelectedSpeed == 1f, "chosen cycle wraps from the maximum to 1x");
+var onlyMaximum = new SpeedOwnership(_ => false);
+Check(onlyMaximum.TryCycle(1f, 7) && onlyMaximum.SelectedSpeed == 7f && onlyMaximum.TryCycle(7f, 7) && !onlyMaximum.Active,
+    "with every speed switched off the cycle toggles between 1x and the maximum");
+var skipsAbove = new SpeedOwnership(s => s == 3 || s == 7);
+while (skipsAbove.SelectedSpeed < 7) skipsAbove.TryCycle(skipsAbove.SelectedSpeed, 8);
+Check(skipsAbove.TryLimit(7f, 4) && skipsAbove.SelectedSpeed == 4f, "activity limit lowers to its value even when that speed is switched off");
+Check(skipsAbove.TryCycle(4f, 8) && skipsAbove.SelectedSpeed == 7f, "cycling from a switched-off speed moves to the next enabled speed");
+foreach (int odd in new[] { 3, 5, 6, 7 })
+{
+    var oddHold = new SpeedOwnership();
+    Check(oddHold.TrySelect(1f, odd) && oddHold.SelectedSpeed == odd, $"hold can select {odd}x");
+    var limited = new SpeedOwnership();
+    limited.TrySelect(1f, 8);
+    Check(limited.TryLimit(8f, odd) && limited.SelectedSpeed == odd, $"activity limit accepts {odd}x");
+}
+foreach (int invalidMaximum in new[] { -1, 0, 1, 9, 12, 64 })
     Check(!new SpeedOwnership().TryCycle(1f, invalidMaximum), $"reject unsupported cap {invalidMaximum}");
 var stolen = new SpeedOwnership();
 stolen.TryCycle(1f, 8);
@@ -251,7 +275,7 @@ Check(activityCycle.TryLimit(8f, 2), "8x downsteps to 2x on movement/inventory e
 Check(activityCycle.TryCycle(2f, 2) && activityCycle.SelectedSpeed == 1f, "F7 while limited wraps 2x to normal");
 Check(activityCycle.TryCycle(1f, 2) && activityCycle.SelectedSpeed == 2f, "F7 while limited can enable permitted 2x");
 Check(activityCycle.TryCycle(2f, 8) && activityCycle.SelectedSpeed == 4f, "higher speed requires explicit cycle after activity ends");
-foreach (int invalidCap in new[] { -1, 0, 3, 12, 64 })
+foreach (int invalidCap in new[] { -1, 0, 9, 12, 64 })
     Check(!activityCycle.TryLimit(4f, invalidCap), $"reject invalid activity cap {invalidCap}");
 // Model the real save's synchronous start and next-frame completion.
 foreach (int selected in new[] { 2, 4, 8, 16, 32 })
@@ -422,7 +446,8 @@ static class ConfigurationChecks
             check(index > previousIndex, "generated config has ordered " + entry.Trim());
             previousIndex = index;
         }
-        check(generated.Contains("# Acceptable values: 2, 4, 8, 16, 32") && generated.Contains("# Acceptable values: 1, 2, 4, 8, 16, 32"),
+        check(generated.Contains("# Acceptable values: 2, 3, 4, 5, 6, 7, 8, 16, 32") &&
+            generated.Contains("# Acceptable values: 1, 2, 3, 4, 5, 6, 7, 8, 16, 32"),
             "real serializer documents both supported speed limits");
         check(generated.Contains("32 adds no lower limit.") && !generated.Contains("8 adds no lower limit."),
             "generated activity-limit help describes the new highest supported speed");
@@ -516,6 +541,43 @@ static class ConfigurationChecks
             if (rearmedHold == SpeedInputAction.Hold) scale = heldSpeed.SelectedSpeed;
             check(rearmedHold == SpeedInputAction.Hold && scale == 8f,
                 $"TickIdle rearms hold and subsequent hold caps at 8x after experimental {experimentalSpeed}x disabled");
+        }
+
+        int[] stops = { 2, 3, 4, 5, 6, 7, 8, 16 };
+        foreach (int stop in stops)
+            check(fresh.IncludedInCycle(stop) == (stop == 2 || stop == 4 || stop == 8 || stop == 16),
+                $"fresh config cycle speed {stop}x defaults to the previous cycle");
+        check(generated.Contains("[Cycle Speeds]") && generated.Contains("\n2x = true") && generated.Contains("\n3x = false") &&
+            generated.Contains("\n6x = false") && generated.Contains("\n16x = true") && !generated.Contains("\n32x ="),
+            "generated config lists the cycle speed switches");
+        var freshCycle = new SpeedOwnership(fresh.IncludedInCycle);
+        float freshScale = 1f;
+        foreach (int next in new[] { 2, 4, 1 })
+        {
+            check(freshCycle.TryCycle(freshScale, fresh.EffectiveMaxSpeed) && freshCycle.SelectedSpeed == next,
+                $"default config keeps the previous cycle {freshScale}x -> {next}x");
+            freshScale = freshCycle.SelectedSpeed;
+        }
+
+        string chosenPath = Path.Combine(scratch, "chosen-cycle.cfg");
+        File.WriteAllText(chosenPath, "[Cycle Speeds]\n2x = false\n3x = true\n4x = false\n5x = true\n\n[Simulation]\nMaxSpeed = 7\n");
+        var chosenSettings = new PluginSettings(new ConfigFile(chosenPath, false));
+        var chosenCycle = new SpeedOwnership(chosenSettings.IncludedInCycle);
+        float chosenScale = 1f;
+        foreach (int next in new[] { 3, 5, 7, 1 })
+        {
+            check(chosenCycle.TryCycle(chosenScale, chosenSettings.EffectiveMaxSpeed) && chosenCycle.SelectedSpeed == next,
+                $"saved cycle speeds cycle {chosenScale}x -> {next}x");
+            chosenScale = chosenCycle.SelectedSpeed;
+        }
+        chosenSettings.MaxSpeed.Value = 8;
+        chosenSettings.CycleSpeeds[6].Value = true;
+        chosenSettings.CycleSpeeds[5].Value = false;
+        foreach (int next in new[] { 3, 6, 8, 1 })
+        {
+            check(chosenCycle.TryCycle(chosenScale, chosenSettings.EffectiveMaxSpeed) && chosenCycle.SelectedSpeed == next,
+                $"live cycle speed edits apply on the next press {chosenScale}x -> {next}x");
+            chosenScale = chosenCycle.SelectedSpeed;
         }
 
         string independentPath = Path.Combine(scratch, "independent-cycle-hold.cfg");

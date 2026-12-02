@@ -9,12 +9,12 @@ using UnityEngine.SceneManagement;
 
 namespace SailwindFastForward
 {
-    [BepInPlugin(Id, "Sailwind Fast Forward", "1.3.0")]
+    [BepInPlugin(Id, "Sailwind Fast Forward", "1.3.1")]
     [BepInProcess("Sailwind.exe")]
     public sealed class Plugin : BaseUnityPlugin
     {
         internal const string Id = "local.sailwind.fastforward";
-        private readonly SpeedOwnership speed = new SpeedOwnership();
+        private SpeedOwnership speed;
         private readonly HoldInput holdInput = new HoldInput();
         private SaveContinuation autosave;
         private readonly BackgroundExecution background = new BackgroundExecution(
@@ -34,6 +34,8 @@ namespace SailwindFastForward
         private void Awake()
         {
             instance = this;
+            // Read the cycle switches on each press so Configuration Manager edits apply live.
+            speed = new SpeedOwnership(value => settings.IncludedInCycle(value));
             resetHotkey = () => Cancel("reset hotkey");
             cancelInput = Cancel;
             saveError = () => Cancel("save error");

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -19,10 +21,13 @@ namespace SailwindFastForward
         internal ConfigEntry<int> HoldSpeed { get; }
         internal ConfigEntry<int> MovementInventoryMaxSpeed { get; }
         internal ConfigEntry<bool> CancelOnAutosave { get; }
+        internal IReadOnlyDictionary<int, ConfigEntry<bool>> CycleSpeeds { get; }
 
         internal int EffectiveMaxSpeed => EffectiveSpeed(MaxSpeed.Value, EnableExperimentalSpeeds.Value);
         internal int EffectiveHoldSpeed => EffectiveSpeed(HoldSpeed.Value, EnableExperimentalSpeeds.Value);
         internal int EffectiveMovementInventoryMaxSpeed => EffectiveSpeed(MovementInventoryMaxSpeed.Value, EnableExperimentalSpeeds.Value);
+
+        internal bool IncludedInCycle(int speed) => CycleSpeeds.TryGetValue(speed, out var entry) && entry.Value;
 
         internal static int EffectiveSpeed(int configured, bool allowExperimental) =>
             allowExperimental ? configured : Math.Min(configured, StandardMaxSpeed);
@@ -43,6 +48,17 @@ namespace SailwindFastForward
             HoldHotkey = new ShortcutSetting(config, "Controls", "HoldHotkey", holdDefault,
                 "Fast-forward at HoldSpeed while this key is held. Release it to return to normal speed." + ShortcutHelp, warning);
 
+            var cycleSpeeds = new Dictionary<int, ConfigEntry<bool>>();
+            foreach (int speed in SpeedOwnership.Speeds)
+            {
+                if (speed == 32) continue; // 32x can only be the maximum.
+                string description = $"Stop at {speed}x when cycling with Hotkey. MaxSpeed is always a stop, and speeds above it are skipped." +
+                    (speed == 16 ? " 16x also requires EnableExperimentalSpeeds and MaxSpeed 32." : "");
+                cycleSpeeds[speed] = config.Bind("Cycle Speeds", $"{speed}x", SpeedOwnership.DefaultCycleSpeed(speed),
+                    new ConfigDescription(description, null, new ConfigurationManagerAttributes { Order = -speed }));
+            }
+            CycleSpeeds = cycleSpeeds;
+
             ShowIndicator = config.Bind("Display", "ShowIndicator", true,
                 "Show the active fast-forward speed.");
             IndicatorScale = config.Bind("Display", "IndicatorScale", 1f,
@@ -53,14 +69,14 @@ namespace SailwindFastForward
             EnableExperimentalSpeeds = config.Bind("Simulation", "EnableExperimentalSpeeds", false,
                 "Allow 16x and 32x speeds. When disabled, MaxSpeed, HoldSpeed and MovementInventoryMaxSpeed are capped at 8x. 16x and 32x are experimental and can cause physics instability.");
             MaxSpeed = config.Bind("Simulation", "MaxSpeed", 4,
-                new ConfigDescription("Maximum fast-forward speed for cycling. HoldSpeed is independent of this limit. 16 and 32 require EnableExperimentalSpeeds.",
-                    new AcceptableValueList<int>(2, 4, 8, 16, 32)));
+                new ConfigDescription("Maximum fast-forward speed for cycling. It is always part of the cycle. Choose the other stops under Cycle Speeds. HoldSpeed is independent of this limit. 16 and 32 require EnableExperimentalSpeeds.",
+                    new AcceptableValueList<int>(SpeedOwnership.Speeds)));
             HoldSpeed = config.Bind("Simulation", "HoldSpeed", 4,
                 new ConfigDescription("Fast-forward speed while holding HoldHotkey, independent of MaxSpeed. Holding ignores movement and inventory limits. 16 and 32 require EnableExperimentalSpeeds.",
-                    new AcceptableValueList<int>(2, 4, 8, 16, 32)));
+                    new AcceptableValueList<int>(SpeedOwnership.Speeds)));
             MovementInventoryMaxSpeed = config.Bind("Simulation", "MovementInventoryMaxSpeed", 2,
                 new ConfigDescription("Cycle-mode speed limit while moving or viewing inventory, also bounded by MaxSpeed. Holding ignores this limit. 1 turns cycle-mode fast-forward off. 32 adds no lower limit. 16 and 32 require EnableExperimentalSpeeds. Ending the activity does not raise speed automatically.",
-                    new AcceptableValueList<int>(1, 2, 4, 8, 16, 32)));
+                    new AcceptableValueList<int>(new[] { 1 }.Concat(SpeedOwnership.Speeds).ToArray())));
             CancelOnAutosave = config.Bind("Simulation", "CancelOnAutosave", false,
                 "Turn off fast-forward when an autosave starts, including while holding. When disabled, active fast-forward continues during autosaves. Loading always cancels fast-forward. Manual saves cancel cycle mode but allow an active hold to continue.");
         }

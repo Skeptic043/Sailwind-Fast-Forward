@@ -1,6 +1,6 @@
 # Sailwind Fast Forward
 
-Spend less time waiting on long voyages. Sail at 2x, 4x, 8x, 16x or 32x speed, with food, water and rest progressing alongside game time.
+Spend less time waiting on long voyages. Sail at anywhere from 2x to 8x, 16x or 32x speed, with food, water and rest progressing alongside game time.
 
 WARNING: 16x and 32x speeds are HIGHLY unstable, use at your own discretion.
 
@@ -20,7 +20,7 @@ Install Sailwind Fast Forward through [Sailwind Mod Synchronizer](https://github
 
 | Default shortcut | Action |
 | --- | --- |
-| `F7` | Cycle through 1x → 2x → 4x → 1x. Set `MaxSpeed` to `8`, `16` or `32` to include higher speeds. |
+| `F7` | Cycle through 1x → 2x → 4x → 1x. Raise `MaxSpeed` to include higher speeds, and choose the speeds in between under `Cycle Speeds`. |
 | `F8` | Turn fast-forward off and return directly to 1x. |
 | Hold `F9` | Fast-forward at `HoldSpeed`, 4x by default. Release to return to 1x. |
 
@@ -35,13 +35,14 @@ Settings are in `BepInEx/config/local.sailwind.fastforward.cfg` after the first 
 | Controls | `Hotkey` | `F7` | Cycle shortcut. |
 | Controls | `ResetHotkey` | `F8` | Reset shortcut. |
 | Controls | `HoldHotkey` | `F9` | Hold shortcut. |
+| Cycle Speeds | `2x` to `8x` and `16x` | `2x`, `4x`, `8x` and `16x` on | Speeds the cycle shortcut stops at below `MaxSpeed`. `MaxSpeed` itself is always a stop. |
 | Display | `ShowIndicator` | `true` | Show or hide the speed indicator. |
 | Display | `IndicatorScale` | `1` | Indicator size from `0.5` to `5` in `0.5` steps. `1` keeps the original size. |
 | Display | `IndicatorBackground` | `Simple` | Plain box, Sailwind style scroll, or text only. |
 | Simulation | `EnableExperimentalSpeeds` | `false` | Allow `16` and `32` speed settings to take effect. When disabled, `MaxSpeed`, `HoldSpeed` and `MovementInventoryMaxSpeed` are capped at `8`. |
-| Simulation | `MaxSpeed` | `4` | Highest speed in cycle mode. Choose `2`, `4`, `8`, `16` or `32`. `16` and `32` require `EnableExperimentalSpeeds`. |
-| Simulation | `HoldSpeed` | `4` | Speed while holding the shortcut. Choose `2`, `4`, `8`, `16` or `32`, independently of `MaxSpeed`. `16` and `32` require `EnableExperimentalSpeeds`. |
-| Simulation | `MovementInventoryMaxSpeed` | `2` | Cycle-mode speed limit while moving or viewing inventory/stats. Choose `1`, `2`, `4`, `8`, `16` or `32`. `16` and `32` require `EnableExperimentalSpeeds`. Does not limit hold mode. |
+| Simulation | `MaxSpeed` | `4` | Highest speed in cycle mode. Choose `2` to `8`, `16` or `32`. `16` and `32` require `EnableExperimentalSpeeds`. |
+| Simulation | `HoldSpeed` | `4` | Speed while holding the shortcut. Choose `2` to `8`, `16` or `32`, independently of `MaxSpeed`. `16` and `32` require `EnableExperimentalSpeeds`. |
+| Simulation | `MovementInventoryMaxSpeed` | `2` | Cycle-mode speed limit while moving or viewing inventory/stats. Choose `1` to `8`, `16` or `32`. `16` and `32` require `EnableExperimentalSpeeds`. Does not limit hold mode. |
 | Simulation | `CancelOnAutosave` | `false` | Cancel both cycle and hold fast-forward when an autosave starts. |
 
 ### Shortcuts
